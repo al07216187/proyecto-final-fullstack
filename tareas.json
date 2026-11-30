@@ -1,0 +1,8 @@
+[
+  {
+    "id": 2,
+    "titulo": "Desarrollar interfaz Frontend",
+    "descripcion": "Integrar vistas de Login y CRUD dinámico",
+    "completada": false
+  }
+]

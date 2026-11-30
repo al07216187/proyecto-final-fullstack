@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Avance de Proyecto - Gestor de Tareas</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="container">
+        <!-- VISTA DE AUTENTICACIÓN -->
+        <div id="auth-card" class="card">
+            <h2 id="auth-title">Iniciar Sesión</h2>
+            <form id="auth-form">
+                <div class="form-group">
+                    <label for="username">Usuario:</label>
+                    <input type="text" id="username" required placeholder="Ej. usuario1">
+                </div>
+                <div class="form-group">
+                    <label for="password">Contraseña:</label>
+                    <input type="password" id="password" required placeholder="••••••••">
+                </div>
+                <button type="submit" id="btn-auth" class="btn btn-primary">Ingresar</button>
+            </form>
+            <p class="toggle-text">
+                <span id="auth-switch-msg">¿No tienes cuenta?</span> 
+                <a href="#" id="auth-toggle">Registrarse</a>
+            </p>
+            <p id="auth-error" class="error-msg hidden"></p>
+        </div>
+
+        <!-- VISTA PRINCIPAL DEL DASHBOARD CRUD -->
+        <div id="app-dashboard" class="card hidden">
+            <header class="dashboard-header">
+                <h2>Panel de Tareas</h2>
+                <div>
+                    <span id="user-badge" class="user-badge"></span>
+                    <button id="btn-logout" class="btn btn-danger">Cerrar Sesión</button>
+                </div>
+            </header>
+
+            <section class="task-form-section">
+                <h3>Agregar Nueva Tarea</h3>
+                <form id="task-form">
+                    <input type="text" id="task-title" placeholder="Título de la tarea..." required>
+                    <input type="text" id="task-desc" placeholder="Descripción breve (opcional)">
+                    <button type="submit" class="btn btn-success">+ Guardar Tarea</button>
+                </form>
+            </section>
+
+            <section class="task-list-section">
+                <h3>Lista de Tareas</h3>
+                <ul id="task-list"></ul>
+            </section>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
