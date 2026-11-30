@@ -5,8 +5,8 @@ const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 
-const Usuario = require('./models/Usuario');
-const Tarea = require('./models/Tarea');
+const Usuario = require('./models/usuario');
+const Tarea = require('./models/tarea');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
