@@ -1,34 +1,37 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
-const fs = require('fs').promises;
+const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+
+const Usuario = require('./models/Usuario');
+const Tarea = require('./models/Tarea');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET || 'clave_fallback';
+const MONGODB_URI = process.env.MONGODB_URI;
 
 // Middlewares globales
 app.use(cors());
 app.use(express.json());
-app.use(express.static('public')); // Servir archivos del frontend
+app.use(express.static('public'));
 
-// Base de datos simulada en memoria para usuarios
-const usuariosDB = [];
-
-// Funciones auxiliares para manejo asíncrono de archivos
-async function obtenerTareas() {
-    try {
-        const data = await fs.readFile('tareas.json', 'utf8');
-        return JSON.parse(data);
-    } catch (error) {
-        return [];
+// Conexión a MongoDB Atlas
+async function conectarDB() {
+    if (!MONGODB_URI) {
+        console.error('Error: Falta configurar MONGODB_URI en el archivo .env');
+        process.exit(1);
     }
-}
 
-async function guardarTareas(tareas) {
-    await fs.writeFile('tareas.json', JSON.stringify(tareas, null, 2), 'utf8');
+    try {
+        await mongoose.connect(MONGODB_URI);
+        console.log('Conectado exitosamente a MongoDB Atlas');
+    } catch (error) {
+        console.error('Error al conectar a MongoDB:', error.message);
+        process.exit(1);
+    }
 }
 
 // Middleware de autenticación JWT
@@ -40,32 +43,62 @@ function autenticarToken(req, res, next) {
         return res.status(401).json({ error: 'Acceso denegado. Token no proporcionado.' });
     }
 
-    jwt.verify(token, JWT_SECRET, (err, user) => {
+    jwt.verify(token, JWT_SECRET, (err, payload) => {
         if (err) {
             return res.status(403).json({ error: 'Token inválido o expirado.' });
         }
-        req.user = user;
+        req.user = payload; // { id, username, role }
         next();
     });
 }
 
-// RUTAS DE AUTENTICACIÓN
+// Middleware de autorización por rol
+function autorizarRol(...rolesPermitidos) {
+    return (req, res, next) => {
+        if (!req.user || !rolesPermitidos.includes(req.user.role)) {
+            return res.status(403).json({
+                error: 'No tienes permisos suficientes para realizar esta acción.'
+            });
+        }
+        next();
+    };
+}
+
+// ==================== RUTAS DE AUTENTICACIÓN ====================
 app.post('/api/register', async (req, res, next) => {
     try {
-        const { username, password } = req.body;
+        const { username, password, role } = req.body;
+
         if (!username || !password) {
             return res.status(400).json({ error: 'Usuario y contraseña requeridos' });
         }
 
-        const existe = usuariosDB.find(u => u.username === username);
+        if (password.length < 6) {
+            return res.status(400).json({ error: 'La contraseña debe tener al menos 6 caracteres' });
+        }
+
+        const existe = await Usuario.findOne({ username: username.trim() });
         if (existe) {
             return res.status(400).json({ error: 'El usuario ya existe' });
         }
 
         const hashedPassword = await bcrypt.hash(password, 10);
-        usuariosDB.push({ username, password: hashedPassword });
+        const rolAsignado = role === 'admin' ? 'admin' : 'usuario';
 
-        res.status(201).json({ mensaje: 'Usuario registrado exitosamente' });
+        const nuevoUsuario = await Usuario.create({
+            username: username.trim(),
+            password: hashedPassword,
+            role: rolAsignado
+        });
+
+        res.status(201).json({
+            mensaje: 'Usuario registrado exitosamente',
+            usuario: {
+                id: nuevoUsuario._id,
+                username: nuevoUsuario.username,
+                role: nuevoUsuario.role
+            }
+        });
     } catch (error) {
         next(error);
     }
@@ -74,23 +107,61 @@ app.post('/api/register', async (req, res, next) => {
 app.post('/api/login', async (req, res, next) => {
     try {
         const { username, password } = req.body;
-        const usuario = usuariosDB.find(u => u.username === username);
 
+        if (!username || !password) {
+            return res.status(400).json({ error: 'Usuario y contraseña requeridos' });
+        }
+
+        const usuario = await Usuario.findOne({ username: username.trim() });
         if (!usuario || !(await bcrypt.compare(password, usuario.password))) {
             return res.status(401).json({ error: 'Credenciales inválidas' });
         }
 
-        const token = jwt.sign({ username: usuario.username }, JWT_SECRET, { expiresIn: '2h' });
-        res.json({ mensaje: 'Inicio de sesión exitoso', token, username: usuario.username });
+        const token = jwt.sign(
+            {
+                id: usuario._id.toString(),
+                username: usuario.username,
+                role: usuario.role
+            },
+            JWT_SECRET,
+            { expiresIn: '2h' }
+        );
+
+        res.json({
+            mensaje: 'Inicio de sesión exitoso',
+            token,
+            username: usuario.username,
+            role: usuario.role
+        });
     } catch (error) {
         next(error);
     }
 });
 
-// RUTAS CRUD DE TAREAS
+// Ruta protegida solo para administradores
+app.get('/api/usuarios', autenticarToken, autorizarRol('admin'), async (req, res, next) => {
+    try {
+        const usuarios = await Usuario.find().select('-password').sort({ createdAt: -1 });
+        res.json(usuarios);
+    } catch (error) {
+        next(error);
+    }
+});
+
+// ==================== RUTAS CRUD DE TAREAS ====================
 app.get('/api/tareas', async (req, res, next) => {
     try {
-        const tareas = await obtenerTareas();
+        const filtro = {};
+        if (req.query.completada === 'true') filtro.completada = true;
+        if (req.query.completada === 'false') filtro.completada = false;
+        if (req.query.busqueda) {
+            filtro.$or = [
+                { titulo: { $regex: req.query.busqueda.trim(), $options: 'i' } },
+                { descripcion: { $regex: req.query.busqueda.trim(), $options: 'i' } }
+            ];
+        }
+
+        const tareas = await Tarea.find(filtro).sort({ createdAt: -1 });
         res.json(tareas);
     } catch (error) {
         next(error);
@@ -100,22 +171,22 @@ app.get('/api/tareas', async (req, res, next) => {
 app.post('/api/tareas', autenticarToken, async (req, res, next) => {
     try {
         const { titulo, descripcion } = req.body;
-        if (!titulo) {
+        if (!titulo || !titulo.trim()) {
             return res.status(400).json({ error: 'El título es obligatorio' });
         }
 
-        const tareas = await obtenerTareas();
-        const nuevaTarea = {
-            id: Date.now(),
-            titulo,
-            descripcion: descripcion || '',
-            completada: false
-        };
+        const nuevaTarea = await Tarea.create({
+            titulo: titulo.trim(),
+            descripcion: descripcion ? descripcion.trim() : '',
+            completada: false,
+            creadoPor: req.user.id,
+            autorUsername: req.user.username
+        });
 
-        tareas.push(nuevaTarea);
-        await guardarTareas(tareas);
-
-        res.status(201).json({ mensaje: 'Tarea creada con éxito', tarea: nuevaTarea });
+        res.status(201).json({
+            mensaje: 'Tarea creada con éxito',
+            tarea: nuevaTarea
+        });
     } catch (error) {
         next(error);
     }
@@ -123,24 +194,29 @@ app.post('/api/tareas', autenticarToken, async (req, res, next) => {
 
 app.put('/api/tareas/:id', autenticarToken, async (req, res, next) => {
     try {
-        const id = Number(req.params.id);
-        const { titulo, descripcion, completada } = req.body;
-        const tareas = await obtenerTareas();
+        const { id } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+            return res.status(400).json({ error: 'ID de tarea inválido' });
+        }
 
-        const index = tareas.findIndex(t => t.id === id);
-        if (index === -1) {
+        const tarea = await Tarea.findById(id);
+        if (!tarea) {
             return res.status(404).json({ error: 'Tarea no encontrada' });
         }
 
-        tareas[index] = {
-            ...tareas[index],
-            titulo: titulo !== undefined ? titulo : tareas[index].titulo,
-            descripcion: descripcion !== undefined ? descripcion : tareas[index].descripcion,
-            completada: completada !== undefined ? completada : tareas[index].completada
-        };
+        const esAutor = tarea.creadoPor.toString() === req.user.id;
+        const esAdmin = req.user.role === 'admin';
+        if (!esAutor && !esAdmin) {
+            return res.status(403).json({ error: 'Solo el autor o un administrador puede modificar esta tarea' });
+        }
 
-        await guardarTareas(tareas);
-        res.json({ mensaje: 'Tarea actualizada', tarea: tareas[index] });
+        const { titulo, descripcion, completada } = req.body;
+        if (titulo !== undefined) tarea.titulo = String(titulo).trim();
+        if (descripcion !== undefined) tarea.descripcion = String(descripcion).trim();
+        if (completada !== undefined) tarea.completada = Boolean(completada);
+
+        await tarea.save();
+        res.json({ mensaje: 'Tarea actualizada', tarea });
     } catch (error) {
         next(error);
     }
@@ -148,20 +224,71 @@ app.put('/api/tareas/:id', autenticarToken, async (req, res, next) => {
 
 app.delete('/api/tareas/:id', autenticarToken, async (req, res, next) => {
     try {
-        const id = Number(req.params.id);
-        let tareas = await obtenerTareas();
+        const { id } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+            return res.status(400).json({ error: 'ID de tarea inválido' });
+        }
 
-        const index = tareas.findIndex(t => t.id === id);
-        if (index === -1) {
+        const tarea = await Tarea.findById(id);
+        if (!tarea) {
             return res.status(404).json({ error: 'Tarea no encontrada' });
         }
 
-        tareas.splice(index, 1);
-        await guardarTareas(tareas);
+        const esAutor = tarea.creadoPor.toString() === req.user.id;
+        const esAdmin = req.user.role === 'admin';
+        if (!esAutor && !esAdmin) {
+            return res.status(403).json({ error: 'Solo el autor o un administrador puede eliminar esta tarea' });
+        }
 
+        await tarea.deleteOne();
         res.json({ mensaje: 'Tarea eliminada exitosamente' });
     } catch (error) {
         next(error);
+    }
+});
+
+// ==================== INTEGRACIÓN DE API EXTERNA (OPEN-METEO) ====================
+const CIUDADES = {
+    hermosillo: { nombre: 'Hermosillo, Sonora', lat: 29.0729, lon: -110.9559 },
+    monterrey: { nombre: 'Monterrey, Nuevo León', lat: 25.6866, lon: -100.3161 },
+    cdmx: { nombre: 'Ciudad de México', lat: 19.4326, lon: -99.1332 },
+    guadalajara: { nombre: 'Guadalajara, Jalisco', lat: 20.6597, lon: -103.3496 }
+};
+
+app.get('/api/externa/clima', async (req, res) => {
+    try {
+        const claveCiudad = (req.query.ciudad || 'hermosillo').toLowerCase().trim();
+        const ciudad = CIUDADES[claveCiudad] || CIUDADES.hermosillo;
+
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${ciudad.lat}&longitude=${ciudad.lon}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code&timezone=auto`;
+
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 5000);
+
+        const respuesta = await fetch(url, { signal: controller.signal });
+        clearTimeout(timeout);
+
+        if (!respuesta.ok) {
+            return res.status(502).json({ error: 'La API externa de clima no respondió correctamente' });
+        }
+
+        const datos = await respuesta.json();
+        const actual = datos.current || {};
+
+        res.json({
+            fuente: 'Open-Meteo API',
+            ciudad: ciudad.nombre,
+            temperaturaC: actual.temperature_2m,
+            humedadRelativa: actual.relative_humidity_2m,
+            vientoKmh: actual.wind_speed_10m,
+            horaLocal: actual.time
+        });
+    } catch (error) {
+        const mensajeError =
+            error.name === 'AbortError'
+                ? 'Tiempo de espera agotado al consultar la API externa'
+                : 'No se pudo obtener la información de la API externa';
+        res.status(503).json({ error: mensajeError });
     }
 });
 
@@ -171,6 +298,12 @@ app.use((err, req, res, next) => {
     res.status(500).json({ error: 'Error interno del servidor' });
 });
 
-app.listen(PORT, () => {
-    console.log(`Servidor de Avance corriendo localmente en http://localhost:${PORT}`);
-});
+if (require.main === module) {
+    conectarDB().then(() => {
+        app.listen(PORT, () => {
+            console.log(`Servidor corriendo en http://localhost:${PORT}`);
+        });
+    });
+}
+
+module.exports = app;

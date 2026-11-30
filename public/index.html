@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Avance de Proyecto - Gestor de Tareas</title>
+    <title>Proyecto Final - Gestor de Tareas Fullstack</title>
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -14,16 +14,23 @@
             <form id="auth-form">
                 <div class="form-group">
                     <label for="username">Usuario:</label>
-                    <input type="text" id="username" required placeholder="Ej. usuario1">
+                    <input type="text" id="username" required minlength="3" placeholder="Ej. usuario1">
                 </div>
                 <div class="form-group">
                     <label for="password">Contraseña:</label>
-                    <input type="password" id="password" required placeholder="••••••••">
+                    <input type="password" id="password" required minlength="6" placeholder="Mínimo 6 caracteres">
+                </div>
+                <div id="role-group" class="form-group hidden">
+                    <label for="role">Rol de cuenta:</label>
+                    <select id="role">
+                        <option value="usuario">Usuario estándar</option>
+                        <option value="admin">Administrador</option>
+                    </select>
                 </div>
                 <button type="submit" id="btn-auth" class="btn btn-primary">Ingresar</button>
             </form>
             <p class="toggle-text">
-                <span id="auth-switch-msg">¿No tienes cuenta?</span> 
+                <span id="auth-switch-msg">¿No tienes cuenta?</span>
                 <a href="#" id="auth-toggle">Registrarse</a>
             </p>
             <p id="auth-error" class="error-msg hidden"></p>
@@ -33,12 +40,34 @@
         <div id="app-dashboard" class="card hidden">
             <header class="dashboard-header">
                 <h2>Panel de Tareas</h2>
-                <div>
+                <div class="user-controls">
                     <span id="user-badge" class="user-badge"></span>
+                    <button id="btn-admin-users" class="btn btn-sm btn-primary hidden">Ver Usuarios</button>
                     <button id="btn-logout" class="btn btn-danger">Cerrar Sesión</button>
                 </div>
             </header>
 
+            <!-- PANEL DE ADMINISTRACIÓN (SOLO ADMIN) -->
+            <section id="admin-panel" class="admin-panel hidden">
+                <h3>Usuarios Registrados (Vista Administrador)</h3>
+                <ul id="users-list"></ul>
+            </section>
+
+            <!-- WIDGET DE API EXTERNA (CLIMA OPEN-METEO) -->
+            <section class="weather-section">
+                <div class="weather-header">
+                    <h3>Clima Actual (API Externa)</h3>
+                    <select id="city-select">
+                        <option value="hermosillo">Hermosillo, Sonora</option>
+                        <option value="monterrey">Monterrey, Nuevo León</option>
+                        <option value="cdmx">Ciudad de México</option>
+                        <option value="guadalajara">Guadalajara, Jalisco</option>
+                    </select>
+                </div>
+                <div id="weather-info" class="weather-box">Cargando datos del clima...</div>
+            </section>
+
+            <!-- FORMULARIO NUEVA TAREA -->
             <section class="task-form-section">
                 <h3>Agregar Nueva Tarea</h3>
                 <form id="task-form">
@@ -48,8 +77,19 @@
                 </form>
             </section>
 
+            <!-- FILTROS Y LISTA DE TAREAS -->
             <section class="task-list-section">
-                <h3>Lista de Tareas</h3>
+                <div class="filters-bar">
+                    <h3>Lista de Tareas</h3>
+                    <div class="filters-controls">
+                        <input type="text" id="filter-search" placeholder="Buscar tarea...">
+                        <select id="filter-status">
+                            <option value="">Todas</option>
+                            <option value="false">Pendientes</option>
+                            <option value="true">Completadas</option>
+                        </select>
+                    </div>
+                </div>
                 <ul id="task-list"></ul>
             </section>
         </div>
